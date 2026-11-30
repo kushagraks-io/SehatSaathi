@@ -11,6 +11,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { getPatient } from "@/lib/queries";
+import { requireCaregiver } from "@/lib/session";
 import { clockTime, dayLabel, duration, initials, relativeTime } from "@/lib/format";
 import { PatientTabs } from "@/components/patient-tabs";
 import type { CallOutcome, PatientStatus, TranscriptTurn } from "@/lib/types";
@@ -61,7 +62,8 @@ export default async function PatientPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   if (!UUID.test(id)) notFound();
 
-  const patient = await getPatient(id);
+  const caregiver = await requireCaregiver();
+  const patient = await getPatient(caregiver.id, id);
   if (!patient) notFound();
 
   const status = STATUS_CHIP[patient.status];

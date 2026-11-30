@@ -1,15 +1,20 @@
-import { Database, Languages, PhoneOff, ShieldCheck, UserRound } from "lucide-react";
+import { Database, Languages, Mic, PhoneOff, ShieldCheck, UserRound } from "lucide-react";
 import { AssistantSettings } from "@/components/assistant-settings";
-import { DEMO_CAREGIVER_ID } from "@/lib/patients";
 import { getCaregiverProfile, getDemoCounts } from "@/lib/queries";
+import { requireCaregiver } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
-  const [profile, counts] = await Promise.all([getCaregiverProfile(DEMO_CAREGIVER_ID), getDemoCounts()]);
+  const caregiver = await requireCaregiver();
+  const [profile, counts] = await Promise.all([
+    getCaregiverProfile(caregiver.id),
+    getDemoCounts(caregiver.id),
+  ]);
   const telephony = Boolean(
     process.env.EXOTEL_API_KEY || process.env.TWILIO_ACCOUNT_SID || process.env.TELEPHONY_API_KEY,
   );
+  const speech = Boolean(process.env.WISPR_FLOW_API_KEY);
 
   return (
     <div className="space-y-5">
@@ -106,6 +111,26 @@ export default async function SettingsPage() {
               </p>
             </div>
             <span className="chip chip-stable">Live</span>
+          </li>
+          <li className="flex items-start gap-3 px-5 py-3.5">
+            <span
+              className={`grid size-8 shrink-0 place-items-center rounded-full ${
+                speech ? "bg-mint text-forest" : "bg-amber-soft text-amber"
+              }`}
+            >
+              <Mic size={15} aria-hidden />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-ink">Wispr Flow</p>
+              <p className="text-xs leading-relaxed text-muted">
+                {speech
+                  ? "Speech to text runs on the Wispr Flow API. A recording is sent for transcription and is not stored."
+                  : "Key not set. Add WISPR_FLOW_API_KEY to turn on speech, or keep using typed commands."}
+              </p>
+            </div>
+            <span className={`chip ${speech ? "chip-stable" : "chip-attention"}`}>
+              {speech ? "Live" : "Key not set"}
+            </span>
           </li>
           <li className="flex items-start gap-3 px-5 py-3.5">
             <span className="grid size-8 shrink-0 place-items-center rounded-full bg-amber-soft text-amber">

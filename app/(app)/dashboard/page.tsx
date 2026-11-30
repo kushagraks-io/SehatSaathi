@@ -7,6 +7,7 @@ import {
   Users,
 } from "lucide-react";
 import { getDashboardSummary } from "@/lib/queries";
+import { requireCaregiver } from "@/lib/session";
 import { clockTime, dayLabel, duration, greeting, relativeTime } from "@/lib/format";
 import type { ActivityRow, AttentionRow, CallOutcome } from "@/lib/types";
 
@@ -204,7 +205,8 @@ function ActivityList({ rows }: { rows: ActivityRow[] }) {
 }
 
 export default async function DashboardPage() {
-  const summary = await getDashboardSummary();
+  const caregiver = await requireCaregiver();
+  const summary = await getDashboardSummary(caregiver.id);
   const dateLabel = new Date().toLocaleDateString("en-IN", {
     weekday: "long",
     day: "numeric",
@@ -217,7 +219,7 @@ export default async function DashboardPage() {
         <div>
           <p className="eyebrow">{dateLabel}</p>
           <h2 className="display mt-1.5 text-[2rem] leading-tight text-ink sm:text-[2.5rem]">
-            {greeting()}, Meera.
+            {greeting()}, {caregiver.name.split(" ")[0]}.
           </h2>
           <p className="mt-1 max-w-xl text-[0.9375rem] leading-relaxed text-muted">
             {summary.needsAttention > 0

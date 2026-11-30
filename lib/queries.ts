@@ -19,25 +19,33 @@ import type {
 const iso = (value: Date | string | null) =>
   value ? new Date(value).toISOString() : null;
 
-export async function getDashboardSummary(): Promise<DashboardSummary> {
+export async function getDashboardSummary(caregiverId: string): Promise<DashboardSummary> {
   const [counts] = await query<{
     total_patients: string;
     calls_today: string;
     needs_attention: string;
     scheduled_today: string;
-  }>(`
+  }>(
+    `
     select
-      (select count(*) from patients) as total_patients,
-      (select count(*) from calls
-        where outcome = 'completed' and completed_at >= current_date) as calls_today,
-      (select count(*) from calls
-        where outcome = 'scheduled' and scheduled_for >= current_date
-          and scheduled_for < current_date + interval '1 day') as scheduled_today,
+      (select count(*) from patients where caregiver_id = $1) as total_patients,
+      (select count(*) from calls c
+        join patients p on p.id = c.patient_id
+        where p.caregiver_id = $1 and c.outcome = 'completed'
+          and c.completed_at >= current_date) as calls_today,
+      (select count(*) from calls c
+        join patients p on p.id = c.patient_id
+        where p.caregiver_id = $1 and c.outcome = 'scheduled'
+          and c.scheduled_for >= current_date
+          and c.scheduled_for < current_date + interval '1 day') as scheduled_today,
       (select count(*) from patients p
-        where p.status <> 'stable'
-           or exists (select 1 from alerts a
-                      where a.patient_id = p.id and a.status <> 'resolved')) as needs_attention
-  `);
+        where p.caregiver_id = $1
+          and (p.status <> 'stable'
+            or exists (select 1 from alerts a
+                       where a.patient_id = p.id and a.status <> 'resolved'))) as needs_attention
+  `,
+    [caregiverId],
+  );
 
   const attentionRows = await query<{
     id: string;
@@ -68,13 +76,16 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
     left join latest_alert la on la.patient_id = p.id
     left join last_contact lc on lc.patient_id = p.id
     left join caregivers c on c.id = p.caregiver_id
-    where la.patient_id is not null or p.status <> 'stable'
+    where p.caregiver_id = $1
+      and (la.patient_id is not null or p.status <> 'stable')
     order by case coalesce(la.priority, 'medium')
                when 'high' then 0 when 'medium' then 1 else 2 end,
              case p.status when 'critical' then 0 when 'attention' then 1 else 2 end,
              coalesce(la.created_at, p.created_at) desc
     limit 8
-  `);
+  `,
+    [caregiverId],
+  );
 
   const activityRows = await query<{
     id: string;
@@ -91,9 +102,12 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
            c.duration_seconds, c.summary
     from calls c
     join patients p on p.id = c.patient_id
+    where p.caregiver_id = $1
     order by coalesce(c.completed_at, c.scheduled_for) desc
     limit 6
-  `);
+  `,
+    [caregiverId],
+  );
 
   const attention: AttentionRow[] = attentionRows.map((row) => ({
     id: row.id,
@@ -128,6 +142,7 @@ export async function getDashboardSummary(): Promise<DashboardSummary> {
 }
 
 export async function getPatients(
+  caregiverId: string,
   options: { q?: string; filter?: "all" | "attention" | "stable" } = {},
 ): Promise<PatientListItem[]> {
   const q = options.q?.trim() ?? "";
@@ -162,11 +177,12 @@ export async function getPatients(
                 or exists (select 1 from alerts a
                            where a.patient_id = p.id and a.status <> 'resolved')))
            or ($2 = 'stable' and p.status = 'stable'))
+      and p.caregiver_id = $3
     order by
       case p.status when 'critical' then 0 when 'attention' then 1 else 2 end,
       p.full_name asc
     `,
-    [q, filter],
+    [q, filter, caregiverId],
   );
 
   return rows.map((row) => ({
@@ -185,7 +201,7 @@ export async function getPatients(
   }));
 }
 
-export async function getPatient(id: string): Promise<PatientDetail | null> {
+export async function getPatient(caregiverId: string, id: string): Promise<PatientDetail | null> {
   const [row] = await query<{
     id: string;
     full_name: string;
@@ -211,9 +227,9 @@ export async function getPatient(id: string): Promise<PatientDetail | null> {
              where a.patient_id = p.id and a.status <> 'resolved') as open_alerts
     from patients p
     left join caregivers c on c.id = p.caregiver_id
-    where p.id = $1
+    where p.id = $1 and p.caregiver_id = $2
     `,
-    [id],
+    [id, caregiverId],
   );
 
   if (!row) return null;
@@ -299,7 +315,7 @@ export async function getPatient(id: string): Promise<PatientDetail | null> {
   };
 }
 
-export async function getMedicationSchedule(): Promise<MedicationEntry[]> {
+export async function getMedicationSchedule(caregiverId: string): Promise<MedicationEntry[]> {
   const rows = await query<{
     id: string;
     patient_id: string;
@@ -317,8 +333,11 @@ export async function getMedicationSchedule(): Promise<MedicationEntry[]> {
            m.frequency, m.reminder_times, m.prescribed_by, m.verified, m.notes
     from medications m
     join patients p on p.id = m.patient_id
+    where p.caregiver_id = $1
     order by p.full_name asc, m.name asc
-  `);
+  `,
+    [caregiverId],
+  );
 
   return rows.map((row) => ({
     id: row.id,
@@ -335,7 +354,7 @@ export async function getMedicationSchedule(): Promise<MedicationEntry[]> {
   }));
 }
 
-export async function getCallFeed(limit = 60): Promise<CallFeedItem[]> {
+export async function getCallFeed(caregiverId: string, limit = 60): Promise<CallFeedItem[]> {
   const rows = await query<{
     id: string;
     patient_id: string;
@@ -355,9 +374,10 @@ export async function getCallFeed(limit = 60): Promise<CallFeedItem[]> {
             c.summary, c.follow_up, c.transcript
      from calls c
      join patients p on p.id = c.patient_id
+     where p.caregiver_id = $1
      order by coalesce(c.completed_at, c.scheduled_for) desc
-     limit $1`,
-    [limit],
+     limit $2`,
+    [caregiverId, limit],
   );
 
   return rows.map((row) => ({
@@ -376,7 +396,7 @@ export async function getCallFeed(limit = 60): Promise<CallFeedItem[]> {
   }));
 }
 
-export async function getAlerts(): Promise<AlertRow[]> {
+export async function getAlerts(caregiverId: string): Promise<AlertRow[]> {
   const rows = await query<{
     id: string;
     patient_id: string;
@@ -397,11 +417,14 @@ export async function getAlerts(): Promise<AlertRow[]> {
     from alerts a
     join patients p on p.id = a.patient_id
     left join caregivers c on c.id = a.assigned_to
+    where p.caregiver_id = $1
     order by
       case a.status when 'open' then 0 when 'acknowledged' then 1 else 2 end,
       case a.priority when 'high' then 0 when 'medium' then 1 else 2 end,
       a.created_at desc
-  `);
+  `,
+    [caregiverId],
+  );
 
   return rows.map((row) => ({
     id: row.id,
@@ -448,7 +471,7 @@ export async function getCaregiverProfile(id: string): Promise<CaregiverProfile 
   };
 }
 
-export async function getDemoCounts(): Promise<{
+export async function getDemoCounts(caregiverId: string): Promise<{
   patients: number;
   calls: number;
   alerts: number;
@@ -461,13 +484,21 @@ export async function getDemoCounts(): Promise<{
     alerts: string;
     open_alerts: string;
     medicines: string;
-  }>(`
-    select (select count(*) from patients) as patients,
-           (select count(*) from calls) as calls,
-           (select count(*) from alerts) as alerts,
-           (select count(*) from alerts where status <> 'resolved') as open_alerts,
-           (select count(*) from medications) as medicines
-  `);
+  }>(
+    `
+    select
+      (select count(*) from patients where caregiver_id = $1) as patients,
+      (select count(*) from calls c join patients p on p.id = c.patient_id
+        where p.caregiver_id = $1) as calls,
+      (select count(*) from alerts a join patients p on p.id = a.patient_id
+        where p.caregiver_id = $1) as alerts,
+      (select count(*) from alerts a join patients p on p.id = a.patient_id
+        where p.caregiver_id = $1 and a.status <> 'resolved') as open_alerts,
+      (select count(*) from medications m join patients p on p.id = m.patient_id
+        where p.caregiver_id = $1) as medicines
+  `,
+    [caregiverId],
+  );
 
   return {
     patients: Number(row?.patients ?? 0),
@@ -478,11 +509,15 @@ export async function getDemoCounts(): Promise<{
   };
 }
 
-export async function countPatientsNeedingAttention(): Promise<number> {
-  const [row] = await query<{ count: string }>(`
+export async function countPatientsNeedingAttention(caregiverId: string): Promise<number> {
+  const [row] = await query<{ count: string }>(
+    `
     select count(*) as count from patients p
-    where p.status <> 'stable'
-       or exists (select 1 from alerts a where a.patient_id = p.id and a.status <> 'resolved')
-  `);
+    where p.caregiver_id = $1
+      and (p.status <> 'stable'
+        or exists (select 1 from alerts a where a.patient_id = p.id and a.status <> 'resolved'))
+  `,
+    [caregiverId],
+  );
   return Number(row?.count ?? 0);
 }

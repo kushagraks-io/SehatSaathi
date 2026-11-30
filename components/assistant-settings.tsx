@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Check, RotateCcw, Volume2, VolumeX } from "lucide-react";
+import { isRecordingSupported } from "@/lib/audio";
 import {
   DEFAULT_PREFERENCES,
   SPEECH_LANGUAGES,
@@ -14,15 +15,12 @@ export function AssistantSettings() {
   const [preferences, setPreferences] = useState<AssistantPreferences>(DEFAULT_PREFERENCES);
   const [loaded, setLoaded] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [supportsSpeech, setSupportsSpeech] = useState<boolean | null>(null);
+  const [supportsMicrophone, setSupportsMicrophone] = useState<boolean | null>(null);
 
   useEffect(() => {
     setPreferences(readPreferences());
     setLoaded(true);
-    setSupportsSpeech(
-      typeof window !== "undefined" &&
-        ("SpeechRecognition" in window || "webkitSpeechRecognition" in window),
-    );
+    setSupportsMicrophone(isRecordingSupported());
   }, []);
 
   useEffect(() => {
@@ -61,8 +59,7 @@ export function AssistantSettings() {
           Assistant language
         </label>
         <p className="mt-0.5 text-xs leading-relaxed text-muted">
-          Sets the language the browser listens in and the voice it replies with. Recognition still depends on the
-          device; typing always works.
+          Sets the language Wispr Flow listens for and the voice replies are read in. Typing always works.
         </p>
         <select
           id="speech-language"
@@ -126,10 +123,9 @@ export function AssistantSettings() {
         {saved ? "Saved. The assistant uses this from your next question." : ""}
       </p>
 
-      {supportsSpeech === false && (
+      {supportsMicrophone === false && (
         <p className="rounded-[12px] border border-amber-line bg-amber-soft px-3.5 py-2.5 text-xs leading-relaxed text-amber">
-          This browser has no speech recognition. Typing a command works everywhere; the assistant will reply as
-          text.
+          This browser cannot record audio. Typing a command works everywhere; the assistant will reply as text.
         </p>
       )}
     </div>

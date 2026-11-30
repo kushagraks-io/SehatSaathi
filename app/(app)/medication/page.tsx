@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Clock, Moon, Pill, ShieldCheck, Sun, Sunrise } from "lucide-react";
 import { getMedicationSchedule } from "@/lib/queries";
+import { requireCaregiver } from "@/lib/session";
 import type { MedicationEntry } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +43,8 @@ function clock(time: string): string {
 }
 
 export default async function MedicationPage() {
-  const schedule = await getMedicationSchedule();
+  const caregiver = await requireCaregiver();
+  const schedule = await getMedicationSchedule(caregiver.id);
 
   const doses = schedule.flatMap((entry) =>
     entry.reminderTimes.length > 0

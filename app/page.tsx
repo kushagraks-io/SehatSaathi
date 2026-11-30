@@ -106,6 +106,9 @@ export default function LandingPage() {
             <a href="#try" className="hidden rounded-[10px] px-3 py-2 text-muted hover:text-ink sm:inline-block">
               Try the voice
             </a>
+            <Link href="/login" className="hidden rounded-[10px] px-3 py-2 text-muted hover:text-ink sm:inline-block">
+              Sign in
+            </Link>
             <Link href="/dashboard" className="btn btn-primary h-10 min-h-10 px-4 text-sm">
               Open dashboard
             </Link>
@@ -219,13 +222,13 @@ export default function LandingPage() {
                 Ask it what a health worker would.
               </h2>
               <p className="prose-lead mt-5">
-                This is the same assistant caregivers use in the dashboard. It answers from the live patient
-                records in this demo workspace, not a script. Tap the circle and speak, or type.
+                This is the same assistant caregivers use in the dashboard. Once you sign in it answers from
+                your own patient records, not a script. Tap the circle and speak, or type.
               </p>
               <ul className="mt-6 space-y-2.5 text-sm text-muted">
                 <li className="flex gap-2">
                   <Check size={16} className="mt-0.5 shrink-0 text-emerald" aria-hidden />
-                  Real speech recognition in Chrome and Edge; a typed fallback everywhere else
+                  Real speech recognition in Chrome and Edge; a typed fallback everywhere else — sign in first
                 </li>
                 <li className="flex gap-2">
                   <Check size={16} className="mt-0.5 shrink-0 text-emerald" aria-hidden />

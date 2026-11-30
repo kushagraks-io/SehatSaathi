@@ -6,6 +6,13 @@ import { ArrowUpRight, CornerDownLeft, Sparkles } from "lucide-react";
 import { VoiceRing, type RingState } from "@/components/voice-ring";
 import { SAMPLE_COMMANDS } from "@/lib/command-engine";
 import { readPreferences } from "@/lib/preferences";
+import {
+  blobToBase64,
+  isRecordingSupported,
+  startCommandRecording,
+  toWisprWav,
+  type RecordingSession,
+} from "@/lib/audio";
 
 type Action =
   | { type: "navigate"; href: string; label: string }
@@ -13,32 +20,19 @@ type Action =
 
 type Reply = { transcript: string; understood: string; message: string; action?: Action };
 
-type SpeechResultList = {
-  length: number;
-  [index: number]: { isFinal: boolean; 0: { transcript: string } };
-};
-type SpeechEvent = { resultIndex: number; results: SpeechResultList };
-type Recognition = {
-  lang: string;
-  interimResults: boolean;
-  continuous: boolean;
-  maxAlternatives: number;
-  start(): void;
-  stop(): void;
-  abort(): void;
-  onresult: ((event: SpeechEvent) => void) | null;
-  onerror: ((event: { error: string }) => void) | null;
-  onend: (() => void) | null;
-};
-type RecognitionCtor = new () => Recognition;
-
-const MIC_ERRORS: Record<string, string> = {
-  "not-allowed": "Microphone access was blocked. Allow it in the address bar, or type the command instead.",
-  "service-not-allowed": "This browser will not share the microphone. Type the command instead.",
-  "no-speech": "I did not hear anything. Try again, or type the command.",
-  network: "Speech recognition needs a connection to the browser's speech service. Type instead.",
-  "audio-capture": "No microphone was found on this device. Type the command instead.",
-};
+function microphoneMessage(error: unknown): string {
+  const name = error instanceof DOMException ? error.name : "";
+  if (name === "NotAllowedError" || name === "SecurityError") {
+    return "Microphone access was blocked. Allow it in the address bar, or type the command instead.";
+  }
+  if (name === "NotFoundError" || name === "OverconstrainedError") {
+    return "No microphone was found on this device. Type the command instead.";
+  }
+  if (name === "NotReadableError") {
+    return "Another app is using the microphone. Close it and try again, or type the command.";
+  }
+  return "The microphone could not start. Type the command instead.";
+}
 
 export function VoicePanel({
   variant = "sheet",
@@ -51,21 +45,16 @@ export function VoicePanel({
 }) {
   const router = useRouter();
   const [phase, setPhase] = useState<RingState>("idle");
-  const [live, setLive] = useState("");
+  const [heard, setHeard] = useState("");
   const [typed, setTyped] = useState("");
   const [reply, setReply] = useState<Reply | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [support, setSupport] = useState<"checking" | "yes" | "no">("checking");
-  const recognitionRef = useRef<Recognition | null>(null);
+  const sessionRef = useRef<RecordingSession | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const ctor = (window as unknown as {
-      SpeechRecognition?: RecognitionCtor;
-      webkitSpeechRecognition?: RecognitionCtor;
-    }).SpeechRecognition ??
-      (window as unknown as { webkitSpeechRecognition?: RecognitionCtor }).webkitSpeechRecognition;
-    setSupport(ctor ? "yes" : "no");
+    setSupport(isRecordingSupported() ? "yes" : "no");
   }, []);
 
   useEffect(() => {
@@ -74,7 +63,7 @@ export function VoicePanel({
 
   useEffect(() => {
     return () => {
-      recognitionRef.current?.abort();
+      sessionRef.current?.cancel();
     };
   }, []);
 
@@ -127,79 +116,92 @@ export function VoicePanel({
     }
   }, []);
 
-  const startListening = useCallback(() => {
+  const listen = useCallback(async () => {
     if (support === "no") {
-      setNotice("This browser cannot listen. Chrome and Edge can — for now, type the command below.");
+      setNotice("This browser cannot use the microphone. Type the command below instead.");
       inputRef.current?.focus();
       return;
     }
 
-    const ctor = (window as unknown as { SpeechRecognition?: RecognitionCtor }).SpeechRecognition ??
-      (window as unknown as { webkitSpeechRecognition?: RecognitionCtor }).webkitSpeechRecognition;
-    if (!ctor) return;
-
-    recognitionRef.current?.abort();
-    if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
-    const recognition = new ctor();
-    recognition.lang = readPreferences().speechLanguage;
-    recognition.interimResults = true;
-    recognition.continuous = false;
-    recognition.maxAlternatives = 1;
-
-    recognition.onresult = (event) => {
-      let transcript = "";
-      let final = false;
-      for (let i = 0; i < event.results.length; i += 1) {
-        transcript += event.results[i][0].transcript;
-        if (event.results[i].isFinal) final = true;
-      }
-      setLive(transcript);
-      if (final) {
-        recognition.stop();
-        void submit(transcript);
-      }
-    };
-    recognition.onerror = (event) => {
-      setPhase("error");
-      setNotice(MIC_ERRORS[event.error] ?? `The microphone reported "${event.error}". Type the command instead.`);
-    };
-    recognition.onend = () => {
-      setLive("");
-      setPhase((current) => (current === "listening" ? "idle" : current));
-    };
-
-    recognitionRef.current = recognition;
     setReply(null);
     setNotice(null);
-    setLive("");
+    setHeard("");
+    if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+
     try {
-      recognition.start();
+      const session = await startCommandRecording();
+      sessionRef.current = session;
       setPhase("listening");
-    } catch {
+
+      const blob = await session.done;
+      sessionRef.current = null;
+      setPhase("processing");
+
+      const wav = await toWisprWav(blob);
+      const response = await fetch("/api/voice/transcribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          audio: await blobToBase64(wav),
+          language: readPreferences().speechLanguage,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setPhase("error");
+        setNotice(
+          typeof data?.error === "string"
+            ? data.error
+            : "Wispr Flow could not transcribe that. Try again, or type the command.",
+        );
+        return;
+      }
+
+      const transcript = typeof data?.transcript === "string" ? data.transcript.trim() : "";
+      if (!transcript) {
+        setPhase("idle");
+        setNotice("I did not catch any words. Try again, or type the command.");
+        return;
+      }
+
+      setHeard(transcript);
+      await submit(transcript);
+    } catch (error) {
+      sessionRef.current = null;
+      if (error instanceof DOMException && error.name === "AbortError") {
+        setPhase("idle");
+        return;
+      }
       setPhase("error");
-      setNotice("The microphone is already in use. Close other tabs and try again.");
+      setNotice(
+        error instanceof DOMException ? microphoneMessage(error) : "The recording could not be sent. Try again.",
+      );
     }
   }, [submit, support]);
+
+  const listening = phase === "listening";
+  const busy = phase === "processing";
 
   const ring = (
     <button
       type="button"
-      onClick={phase === "listening" ? () => recognitionRef.current?.stop() : startListening}
-      className="group relative rounded-full transition-transform duration-200 ease-out hover:scale-[1.02] active:scale-[0.99]"
-      aria-label={phase === "listening" ? "Stop listening" : "Start voice command"}
+      onClick={listening ? () => sessionRef.current?.stop() : () => void listen()}
+      disabled={busy}
+      className="group relative rounded-full transition-transform duration-200 ease-out hover:scale-[1.02] active:scale-[0.99] disabled:cursor-wait disabled:hover:scale-100"
+      aria-label={listening ? "Stop listening" : "Start voice command"}
     >
       <VoiceRing state={phase} size={variant === "hero" ? 300 : 208} />
       <span className="absolute inset-x-0 -bottom-1 text-center text-xs font-medium uppercase tracking-[0.16em] text-muted">
-        {phase === "listening" ? "Tap to stop" : phase === "processing" ? "Thinking" : "Tap to speak"}
+        {listening ? "Tap to stop" : busy ? "Transcribing" : "Tap to speak"}
       </span>
     </button>
   );
 
-  const transcriptLine =
-    phase === "listening"
-      ? live || "Listening…"
-      : reply?.transcript ??
-        (phase === "processing" ? "Reading your request…" : "Say something like “show patients who need attention”.");
+  const transcriptLine = listening
+    ? "Listening — speak, then pause."
+    : busy
+      ? heard || "Transcribing with Wispr Flow…"
+      : reply?.transcript ?? "Say something like “show patients who need attention”.";
 
   return (
     <div className={variant === "hero" ? "flex flex-col items-center gap-7" : "flex flex-col gap-5"}>
@@ -210,9 +212,7 @@ export function VoicePanel({
           className="min-h-[3.25rem] rounded-[12px] border border-border bg-bg/70 px-4 py-3 text-[0.9375rem] leading-snug text-ink"
           aria-live="polite"
         >
-          <span className={phase === "listening" || phase === "processing" ? "text-muted" : "text-muted"}>
-            {transcriptLine}
-          </span>
+          <span className="text-muted">{transcriptLine}</span>
         </div>
 
         <form
@@ -256,8 +256,8 @@ export function VoicePanel({
 
         <p className="mt-3 text-xs leading-relaxed text-faint">
           {support === "no"
-            ? "This browser cannot listen, so commands are typed. Nothing is sent anywhere except this app."
-            : "Microphone audio goes to your browser's speech service. SehatSaathi only stores the transcript."}
+            ? "This browser cannot record audio, so commands are typed. Nothing is sent anywhere except this app."
+            : "Audio is transcribed by Wispr Flow and then discarded. SehatSaathi only keeps the transcript."}
         </p>
       </div>
 

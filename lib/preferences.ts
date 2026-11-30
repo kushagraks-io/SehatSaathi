@@ -1,5 +1,5 @@
 export type AssistantPreferences = {
-  /** BCP 47 tag used for browser speech recognition. */
+  /** BCP 47 tag for the assistant's speech; Wispr Flow receives its primary subtag. */
   speechLanguage: string;
   /** Read the assistant's reply aloud with the device voice. */
   readAloud: boolean;

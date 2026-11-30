@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
+import { currentCaregiver } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +10,11 @@ type AlertStatus = (typeof STATUSES)[number];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const caregiver = await currentCaregiver();
+  if (!caregiver) {
+    return NextResponse.json({ error: "Sign in to update an alert." }, { status: 401 });
+  }
+
   const { id } = await params;
   if (!UUID.test(id)) {
     return NextResponse.json({ error: "That alert id is not valid." }, { status: 400 });
@@ -42,8 +48,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
              else acknowledged_at end,
            resolved_at = case when $2 = 'resolved' then now() else null end
        where id = $1
+         and patient_id in (select id from patients where caregiver_id = $3)
        returning id, status, acknowledged_at, resolved_at`,
-      [id, status],
+      [id, status, caregiver.id],
     );
 
     if (!row) {

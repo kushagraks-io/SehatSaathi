@@ -7,6 +7,7 @@ import {
   BellRing,
   ChevronRight,
   LayoutGrid,
+  LogOut,
   Menu,
   Mic,
   PhoneCall,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import { AddPatientButton, AddPatientProvider } from "@/components/add-patient";
 import { VoicePanel, type VoiceAction } from "@/components/voice-panel";
+import { signOutAction } from "@/app/login/actions";
 import { initials } from "@/lib/format";
 
 const NAV = [
@@ -146,6 +148,16 @@ function Sidebar({
         </span>
         <Settings size={16} className="text-faint" aria-hidden />
       </Link>
+
+      <form action={signOutAction}>
+        <button
+          type="submit"
+          className="mt-1 flex w-full min-h-[36px] items-center gap-2 rounded-[12px] px-1 text-xs text-muted transition-colors hover:text-ink"
+        >
+          <LogOut size={14} className="text-faint" aria-hidden />
+          Sign out
+        </button>
+      </form>
     </aside>
   );
 }

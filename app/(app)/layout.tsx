@@ -1,19 +1,15 @@
 import { AppShell } from "@/components/app-shell";
-import { query } from "@/lib/db";
-import { DEMO_CAREGIVER_ID } from "@/lib/patients";
 import { countPatientsNeedingAttention } from "@/lib/queries";
+import { requireCaregiver } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const [caregiver] = await query<{ name: string }>(
-    "select name from caregivers where id = $1",
-    [DEMO_CAREGIVER_ID],
-  );
-  const needsAttention = await countPatientsNeedingAttention();
+  const caregiver = await requireCaregiver();
+  const needsAttention = await countPatientsNeedingAttention(caregiver.id);
 
   return (
-    <AppShell caregiverName={caregiver?.name ?? "Caregiver"} needsAttention={needsAttention}>
+    <AppShell caregiverName={caregiver.name} needsAttention={needsAttention}>
       {children}
     </AppShell>
   );

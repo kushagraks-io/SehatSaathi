@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ChevronRight, SearchX } from "lucide-react";
 import { getPatients } from "@/lib/queries";
+import { requireCaregiver } from "@/lib/session";
 import { relativeTime } from "@/lib/format";
 import { AutoOpenAdd } from "@/components/add-patient";
 import { PatientsToolbar } from "@/components/patients-toolbar";
@@ -34,7 +35,8 @@ export default async function PatientsPage({
   const params = await searchParams;
   const q = (params.q ?? "").slice(0, 80);
   const filter = params.filter === "attention" || params.filter === "stable" ? params.filter : "all";
-  const patients = await getPatients({ q, filter });
+  const caregiver = await requireCaregiver();
+  const patients = await getPatients(caregiver.id, { q, filter });
 
   const buildHref = (nextFilter: string) => {
     const search = new URLSearchParams();

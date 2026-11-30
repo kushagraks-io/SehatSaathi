@@ -1,0 +1,39 @@
+# docker compose up
+#
+# Starts the app and its database on http://localhost:3000. No .env file and no
+# API keys are needed: every key is passed through empty, and the app reports
+# "Key not set" where a key is missing. Copy .env.example to .env and fill it in
+# to turn voice input on.
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sehatsaathi
+      POSTGRES_PASSWORD: sehatsaathi
+      POSTGRES_DB: sehatsaathi
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sehatsaathi -d sehatsaathi"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://sehatsaathi:sehatsaathi@db:5432/sehatsaathi
+      WISPR_FLOW_API_KEY: ${WISPR_FLOW_API_KEY:-}
+      EXOTEL_API_KEY: ${EXOTEL_API_KEY:-}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TELEPHONY_API_KEY: ${TELEPHONY_API_KEY:-}
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
+volumes:
+  db-data:

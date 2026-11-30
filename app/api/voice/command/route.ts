@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getPatients } from "@/lib/queries";
 import { describeIntent, parseCommand, type NavigateTarget } from "@/lib/command-engine";
 import { query } from "@/lib/db";
+import { currentCaregiver } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,11 @@ const NAVIGATION: Record<NavigateTarget, { href: string; label: string }> = {
 };
 
 export async function POST(request: Request) {
+  const caregiver = await currentCaregiver();
+  if (!caregiver) {
+    return NextResponse.json({ error: "Sign in to ask about your patients." }, { status: 401 });
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -36,13 +42,17 @@ export async function POST(request: Request) {
 
   try {
     if (intent.kind === "attention") {
-      const [row] = await query<{ count: string; top_name: string | null }>(`
+      const [row] = await query<{ count: string; top_name: string | null }>(
+        `
         select count(distinct p.id) as count, min(p.full_name) as top_name
         from patients p
-        where p.status <> 'stable'
-           or exists (select 1 from alerts a
-                      where a.patient_id = p.id and a.status <> 'resolved')
-      `);
+        where p.caregiver_id = $1
+          and (p.status <> 'stable'
+            or exists (select 1 from alerts a
+                       where a.patient_id = p.id and a.status <> 'resolved'))
+      `,
+        [caregiver.id],
+      );
       const count = Number(row?.count ?? 0);
       return NextResponse.json({
         transcript: text,
@@ -56,10 +66,15 @@ export async function POST(request: Request) {
     }
 
     if (intent.kind === "calls_today") {
-      const [row] = await query<{ count: string }>(`
-        select count(*) as count from calls
-        where outcome = 'completed' and completed_at >= current_date
-      `);
+      const [row] = await query<{ count: string }>(
+        `
+        select count(*) as count from calls c
+        join patients p on p.id = c.patient_id
+        where p.caregiver_id = $1 and c.outcome = 'completed'
+          and c.completed_at >= current_date
+      `,
+        [caregiver.id],
+      );
       const count = Number(row?.count ?? 0);
       return NextResponse.json({
         transcript: text,
@@ -70,7 +85,10 @@ export async function POST(request: Request) {
     }
 
     if (intent.kind === "patient_count") {
-      const [row] = await query<{ count: string }>("select count(*) as count from patients");
+      const [row] = await query<{ count: string }>(
+        "select count(*) as count from patients where caregiver_id = $1",
+        [caregiver.id],
+      );
       const count = Number(row?.count ?? 0);
       return NextResponse.json({
         transcript: text,
@@ -81,7 +99,7 @@ export async function POST(request: Request) {
     }
 
     if (intent.kind === "find") {
-      const matches = await getPatients({ q: intent.name });
+      const matches = await getPatients(caregiver.id, { q: intent.name });
       if (matches.length === 1) {
         const patient = matches[0];
         return NextResponse.json({

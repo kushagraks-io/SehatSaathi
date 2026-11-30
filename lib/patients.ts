@@ -1,5 +1,3 @@
-export const DEMO_CAREGIVER_ID = "11111111-1111-4111-8111-111111111111";
-
 export const LANGUAGES = ["Malayalam", "Hindi", "Tamil", "Kannada", "Bengali", "Marathi", "English"];
 
 export type PatientInput = {

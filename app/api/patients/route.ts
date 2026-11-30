@@ -1,11 +1,17 @@
 import { NextResponse } from "next/server";
 import { getPatients } from "@/lib/queries";
 import { query } from "@/lib/db";
-import { DEMO_CAREGIVER_ID, LANGUAGES, validatePatient } from "@/lib/patients";
+import { LANGUAGES, validatePatient } from "@/lib/patients";
+import { currentCaregiver } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
+  const caregiver = await currentCaregiver();
+  if (!caregiver) {
+    return NextResponse.json({ error: "Sign in to read the patient list." }, { status: 401 });
+  }
+
   const { searchParams } = new URL(request.url);
   const q = searchParams.get("q") ?? "";
   const filterParam = searchParams.get("filter");
@@ -15,7 +21,7 @@ export async function GET(request: Request) {
       : "all";
 
   try {
-    const patients = await getPatients({ q, filter });
+    const patients = await getPatients(caregiver.id, { q, filter });
     return NextResponse.json({ patients, count: patients.length });
   } catch (error) {
     console.error("GET /api/patients failed", error);
@@ -24,6 +30,11 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const caregiver = await currentCaregiver();
+  if (!caregiver) {
+    return NextResponse.json({ error: "Sign in before adding a patient." }, { status: 401 });
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -51,7 +62,7 @@ export async function POST(request: Request) {
         input.village,
         input.phone,
         LANGUAGES.includes(input.language) ? input.language : "Hindi",
-        DEMO_CAREGIVER_ID,
+        caregiver.id,
         input.relationship || "Family",
         input.caregiverPhone || null,
         input.conditions,
