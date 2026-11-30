@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, CornerDownLeft, Sparkles } from "lucide-react";
 import { VoiceRing, type RingState } from "@/components/voice-ring";
@@ -49,6 +50,7 @@ export function VoicePanel({
   const [typed, setTyped] = useState("");
   const [reply, setReply] = useState<Reply | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
   const [support, setSupport] = useState<"checking" | "yes" | "no">("checking");
   const sessionRef = useRef<RecordingSession | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -84,6 +86,7 @@ export function VoicePanel({
     if (!clean) return;
     setPhase("processing");
     setNotice(null);
+    setNeedsSignIn(false);
     setReply(null);
     setTyped("");
     try {
@@ -95,6 +98,7 @@ export function VoicePanel({
       const data = await response.json();
       if (!response.ok) {
         setNotice(typeof data?.error === "string" ? data.error : "The assistant could not answer.");
+        setNeedsSignIn(response.status === 401);
         setPhase("error");
         return;
       }
@@ -125,6 +129,7 @@ export function VoicePanel({
 
     setReply(null);
     setNotice(null);
+    setNeedsSignIn(false);
     setHeard("");
     if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
 
@@ -149,6 +154,7 @@ export function VoicePanel({
       const data = await response.json();
       if (!response.ok) {
         setPhase("error");
+        setNeedsSignIn(response.status === 401);
         setNotice(
           typeof data?.error === "string"
             ? data.error
@@ -266,7 +272,16 @@ export function VoicePanel({
           role="alert"
           className="w-full rounded-[12px] border border-critical-line bg-critical-soft px-4 py-3 text-sm text-critical"
         >
-          {notice}
+          <p>{notice}</p>
+          {needsSignIn && (
+            <Link
+              href="/login"
+              className="mt-2 inline-flex items-center gap-1.5 font-medium underline decoration-critical/40 underline-offset-4 transition-colors hover:decoration-critical"
+            >
+              Sign in to continue
+              <ArrowUpRight size={14} aria-hidden />
+            </Link>
+          )}
         </div>
       )}
 
