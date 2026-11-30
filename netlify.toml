@@ -1,0 +1,10 @@
+# Netlify uses its OpenNext adapter automatically for Next.js 13.5+.
+# The adapter turns App Router pages, route handlers and server actions into
+# Netlify Functions, so no plugin entry is needed here (and pinning it is discouraged).
+
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
